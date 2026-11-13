@@ -1,5 +1,9 @@
 # Changelog — PlanX DataCube Lab
 
+## [1.4.2] - 2026-11-13
+
+- Source code and issue tracker links (repository, tracker) now point to the public GitLab repository: https://gitlab.com/geophilo1/planx_datacube
+
 ## [1.4.1] - 2026-10-27
 
 - Hub listing text rewritten; author Geophilo; university affiliation removed; documentation links use the standard geophilo.com pages (manual.html, guide/); manual HTML no longer ships in the plugin package.
