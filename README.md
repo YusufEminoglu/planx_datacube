@@ -30,7 +30,7 @@ QGIS handles space well and time poorly. DataCube Lab closes that gap with a com
 - **Cube Builder** — vector/raster → multi-dimensional (X×Y×T×V) data cube with optional netCDF4/Zarr export.
 - **Space-Time Cube Aggregation** — bin point events into a fishnet × time-step panel (count / sum / mean / max / min); the one-click front door to every analysis tool below, with optional netCDF cube output.
 - **Cube Workbench** — build a panel and cube in one action, then inspect a cells × time heatmap, an animated isometric 3D voxel stack and a per-cell time series; the same action can write a CF-style netCDF file.
-- **Emerging Hot Spot Analysis** — Getis-Ord Gi* with *true* spatial neighbourhoods (fixed distance band or K-nearest) + Mann-Kendall trend → 17 spatiotemporal pattern classes, auto-styled.
+- **Emerging Hot Spot Analysis** — space-time Getis-Ord Gi* (Neighborhood Time Step, entire-cube or per-step window, Benjamini-Hochberg FDR, normal or permutation inference) + Mann-Kendall trend of the Gi* z-series → 17 pattern classes under a named, versioned rule table (`esri_pro`, `esri_103`, `sfdep_0.2.5`, `datacube_legacy`), with optional bootstrap class probabilities and a stability flag; auto-styled.
 - **Local Outlier Analysis (Local Moran's I)** — Anselin LISA cluster/outlier map (High-High, Low-Low, High-Low, Low-High) with a deterministic conditional-permutation significance test.
 - **Temporal Trend Analysis** — Mann-Kendall + Theil-Sen slope per location → Increasing / Decreasing / No-trend.
 - **Temporal Anomaly Detection** — robust median/MAD (or classic) z-score flags anomalous time steps per location.
@@ -60,6 +60,28 @@ pip install netCDF4 statsmodels scikit-learn
 
 All analysis tools share the same panel contract, so any layer with *location id*, *numeric time* and *value* fields works directly — the Space-Time Cube is just the easiest way to create one.
 
+## ⚙️ EHSA rule tables and options
+
+Published EHSA implementations disagree on what *new*, *consecutive* or *sporadic* means, and on the space-time Gi* behind them, so the same cube can receive a different class in different software. DataCube Lab makes each of those choices a named option and writes the choice into every output row (`rule_table`, `ehsa_spec`) and into the layer metadata.
+
+| Rule table | Definitions |
+|---|---|
+| `esri_pro` (default) | ArcGIS Pro: *new* = only the final step significant; *consecutive* = a final run of at least two steps with nothing earlier; *intensifying / persistent / diminishing* = at least 90 % significant steps read with the Mann-Kendall S; *sporadic* and *oscillating* need a significant final step; *historical* = at least 90 % but not the final step |
+| `esri_103` | ArcMap 10.3: a consecutive run may be one step; sporadic has no final-step condition |
+| `sfdep_0.2.5` | the rule functions of R sfdep 0.2.5 `classify_hotspot()`, in their order |
+| `datacube_legacy` | the DataCube Lab 1.0–1.4 classifier on per-slice Gi* without FDR, kept to reproduce earlier results; a call that sets none of the 1.5 parameters (a 1.4 script or model) runs this table, with a warning |
+
+| Option | Choices (default first) |
+|---|---|
+| Neighborhood Time Step *k* | 1 (neighbours at *t* and *t−1*); 0 … 20 |
+| Global window | entire cube; individual time step |
+| FDR | Benjamini-Hochberg over all *T × n* bins; off |
+| Inference | normal theory; conditional permutation (`nsim`, seed; a warning below 999; lags 1 … *k* as in sfdep's `spt_nb`) |
+| Class probabilities | off; bootstrap with *B* replicates (negative binomial for counts, space-time moving block for continuous cubes) |
+| Stability flag | 1 when the class survives every chosen single change (other rule tables, *k* ± 1, window, FDR, α = 0.01 or 0.10, series one step shorter, other neighbourhood); default: series one step shorter and other neighbourhood |
+
+Output fields: `ehsa_code`, `ehsa_label`, `rule_table`, `ehsa_spec`, `n_hot_bins`, `n_cold_bins`, `final_z`; the Mann-Kendall test of the Gi* z-series that drives the class (`mk_gi_s`, `mk_gi_z`, `mk_gi_tau`, `mk_gi_p_value`, `mk_gi_slope`, `mk_gi_trend`, the sign taken from S, tested at α); the Mann-Kendall test of the raw series (`mk_raw_tau`, `mk_raw_p_value`, `mk_raw_slope`; `mk_tau`, `mk_p_value`, `mk_slope` are deprecated 1.4 aliases of these); with probabilities, `p_c00` … `p_c16`, `modal_code`, `modal_label`, `p_modal`, `p_label` (probability of the reported class), `entropy_norm`, `bootstrap`, `stable`, `n_specs`.
+
 ## ⚙️ EHSA pattern classes
 
 <details>
@@ -67,7 +89,7 @@ All analysis tools share the same panel contract, so any layer with *location id
 
 | # | Pattern | # | Pattern |
 |---|---------|---|---------|
-| 0 | Not Significant | 9 | New Cold Spot |
+| 0 | Not Significant (no pattern) | 9 | New Cold Spot |
 | 1 | New Hot Spot | 10 | Consecutive Cold Spot |
 | 2 | Consecutive Hot Spot | 11 | Intensifying Cold Spot |
 | 3 | Intensifying Hot Spot | 12 | Persistent Cold Spot |

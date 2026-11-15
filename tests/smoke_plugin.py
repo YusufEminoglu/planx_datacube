@@ -106,7 +106,86 @@ def main() -> int:
             print(f"FAIL EHSA produced {output.featureCount()} rows, expected 4")
             return 1
 
-        print(f"PASS 8 algorithms registered; EHSA produced {output.featureCount()} rows")
+        names = output.fields().names()
+        for field in ("rule_table", "ehsa_spec", "mk_gi_s", "mk_raw_tau",
+                      "mk_tau", "mk_p_value", "mk_slope"):
+            if field not in names:
+                print(f"FAIL EHSA output lacks {field}")
+                return 1
+        first = next(output.getFeatures())
+        # A call with only the 1.4 parameters keeps the 1.4 classifier.
+        if first["rule_table"] != "datacube_legacy":
+            print(f"FAIL 1.4-style call ran {first['rule_table']!r}, expected 'datacube_legacy'")
+            return 1
+        # The spec tag names the neighbourhood (default: distance band, auto distance).
+        if ";nbh=band_auto;" not in first["ehsa_spec"]:
+            print(f"FAIL spec tag {first['ehsa_spec']!r} does not record the neighbourhood")
+            return 1
+        # Default stability set: series one step shorter + other neighbourhood type.
+        ehsa_alg = registry.algorithmById("planx_datacube:emerging_hot_spot_analysis")
+        stab_default = ehsa_alg.parameterDefinition("STABILITY_SPECS").defaultValue()
+        if list(stab_default or []) != [7, 8]:
+            print(f"FAIL default STABILITY_SPECS is {stab_default!r}, expected [7, 8]")
+            return 1
+        # Deprecated aliases keep their 1.4 meaning (raw value series).
+        if (first["mk_tau"], first["mk_p_value"], first["mk_slope"]) != (
+                first["mk_raw_tau"], first["mk_raw_p_value"], first["mk_raw_slope"]):
+            print("FAIL mk_tau / mk_p_value / mk_slope are not aliases of mk_raw_*")
+            return 1
+
+        modern = processing.run(
+            "planx_datacube:emerging_hot_spot_analysis",
+            {
+                "INPUT": layer,
+                "ID_FIELD": "cell_id",
+                "TIME_FIELD": "time_step",
+                "VALUE_FIELD": "value",
+                "NEIGHBORHOOD_TIME_STEP": 1,
+                "OUTPUT": "TEMPORARY_OUTPUT",
+            },
+        ).get("OUTPUT")
+        mf = next(modern.getFeatures())
+        if mf["rule_table"] != "esri_pro":
+            print(f"FAIL 1.5 default rule table is {mf['rule_table']!r}, expected 'esri_pro'")
+            return 1
+
+        prob = processing.run(
+            "planx_datacube:emerging_hot_spot_analysis",
+            {
+                "INPUT": layer,
+                "ID_FIELD": "cell_id",
+                "TIME_FIELD": "time_step",
+                "VALUE_FIELD": "value",
+                "RULE_TABLE": 2,
+                "INFERENCE": 1,
+                "NSIM": 99,
+                "NEIGHBORHOOD_TIME_STEP": 2,
+                "PROBABILITY": True,
+                "N_BOOTSTRAP": 10,
+                "STABILITY_SPECS": [0, 3, 7],
+                "OUTPUT": "TEMPORARY_OUTPUT",
+            },
+        ).get("OUTPUT")
+        if prob is None or not prob.isValid() or prob.featureCount() != 4:
+            print("FAIL EHSA with class probabilities did not produce 4 rows")
+            return 1
+        pnames = prob.fields().names()
+        for field in ("p_c00", "p_c16", "modal_code", "p_modal", "p_label",
+                      "entropy_norm", "stable", "n_specs"):
+            if field not in pnames:
+                print(f"FAIL probability output lacks {field}")
+                return 1
+        pf = next(prob.getFeatures())
+        total = sum(pf[f"p_c{c:02d}"] for c in range(17))
+        if abs(total - 1.0) > 1e-6 or pf["rule_table"] != "sfdep_0.2.5":
+            print(f"FAIL probability row sums to {total}, table {pf['rule_table']!r}")
+            return 1
+        if ";k=2;" not in pf["ehsa_spec"] or "inference=permutation" not in pf["ehsa_spec"]:
+            print(f"FAIL permutation spec tag {pf['ehsa_spec']!r} does not record k=2")
+            return 1
+
+        print(f"PASS 8 algorithms registered; EHSA produced {output.featureCount()} rows; "
+              f"probability run wrote {len(pnames)} fields")
         return 0
     finally:
         app.exitQgis()

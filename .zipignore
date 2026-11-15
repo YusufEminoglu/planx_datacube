@@ -11,3 +11,6 @@ docs
 DEEPSEEK_PROMPT*
 ENHANCEMENT_PLAN*.md
 REPORT*.md
+
+# Regression fixtures (346 KB parity cubes) are repository-only; no shipped code reads them.
+tests/fixtures

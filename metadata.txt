@@ -1,14 +1,14 @@
 [general]
 name=DataCube Lab
-version=1.4.2
+version=1.5.0
 hasProcessingProvider=yes
 
 category=Processing
-tags=spatiotemporal,data cube,emerging hot spot,time series,forecasting,netcdf,cf,voxel,planx,space-time,ehsa,arima,geophilo
+tags=spatiotemporal,sfdep,fdr,bootstrap,data cube,emerging hot spot,time series,forecasting,netcdf,cf,voxel,planx,space-time,ehsa,arima,geophilo
 
 description=Space-time analysis in QGIS: build data cubes from event points, vector or raster time series, find emerging hot spots, forecast each cell and explore the cube as a 3D voxel view.
 about=DataCube Lab answers the question a single map cannot: where is something getting hotter, cooling down or appearing for the first time? It aggregates events into a fishnet panel or builds an X×Y×T cube from vector or raster time series, then lets you inspect it as a heatmap, a 3D voxel stack or a per-cell series in the Cube Workbench.
-    Emerging Hot Spot Analysis sorts every cell into one of 17 pattern classes, local outlier and trend tests show where the change is significant, and ARIMA, random forest or exponential smoothing forecast the next periods. Cubes export to CF-style netCDF with real time coordinates, cell bounds and CRS, ready for further work.
+    Emerging Hot Spot Analysis sorts every cell into one of 17 pattern classes under a named rule table (ArcGIS Pro, ArcMap 10.3, R sfdep 0.2.5 or the legacy DataCube table), with space-time Gi* options, FDR control, permutation inference and optional bootstrap class probabilities; local outlier and trend tests show where the change is significant, and ARIMA, random forest or exponential smoothing forecast the next periods. Cubes export to CF-style netCDF with real time coordinates, cell bounds and CRS, ready for further work.
     Manual: https://geophilo.com/planx_datacube/manual.html
 
 homepage=https://geophilo.com/planx_datacube/
@@ -24,6 +24,7 @@ qgisMinimumVersion=3.34
 qgisMaximumVersion=4.99
 
 changelog=
+    1.5.0 - Emerging Hot Spot Analysis: versioned rule tables (esri_pro default, esri_103, sfdep_0.2.5, datacube_legacy) written to every output row and the layer metadata; Neighborhood Time Step, entire-cube or per-step window, Benjamini-Hochberg FDR over all bins and seeded permutation inference; Mann-Kendall fields of the Gi* z-series that drives the class are mk_gi_* (tested at alpha, sign from S), raw series in mk_raw_* with mk_tau/mk_p_value/mk_slope kept as deprecated aliases; calls written for 1.4 keep the 1.4 classifier with a warning; optional bootstrap class probabilities (17-class vector, modal class, entropy) and a stability flag over chosen specification changes (by default a series one step shorter and the other neighbourhood type); ehsa_spec also records the Gi* neighbourhood.
     1.4.2 - Source code and issue tracker links now point to the public GitLab repository (https://gitlab.com/geophilo1/planx_datacube).
     1.4.1 - Hub listing text rewritten; author Geophilo; university affiliation removed; documentation links use the standard geophilo.com pages (manual.html, guide/); manual HTML no longer ships in the plugin package.
     1.4.0 - Cube Workbench: build a panel and CF-style netCDF cube in one action, then inspect a cells x time heatmap, animated isometric 3D voxel stack and per-cell series. Raster-stack input is now selectable in Build Data Cube (separate raster parameter); the cube builder writes real time coordinates, cell bounds and CRS metadata; long-format panel output feeds every analysis directly. Fixed QGIS block-edge no-data artefacts and replaced the unavailable native voxel API with an honest, dependency-free 3D preview.

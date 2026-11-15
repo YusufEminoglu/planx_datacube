@@ -1,5 +1,23 @@
 # Changelog — PlanX DataCube Lab
 
+## [1.5.0] - 2026-11-15
+
+### Added
+- **Versioned EHSA rule tables.** Emerging Hot Spot Analysis classifies with a named rule table: `esri_pro` (ArcGIS Pro definitions, the new default), `esri_103` (ArcMap 10.3), `sfdep_0.2.5` (R sfdep 0.2.5 `classify_hotspot()`), or `datacube_legacy` (the 1.0–1.4 classifier). The tag is written to every row (`rule_table`, plus the full specification in `ehsa_spec`) and to the layer metadata. `ehsa_spec` also names the Gi\* neighbourhood (`nbh=knn8`, `nbh=band<d>`, `nbh=band_auto`, `nbh=none`).
+- **Space-time Gi\* options.** Neighborhood Time Step *k* (neighbours at *t … t−k*), global window (entire cube or individual time step), Benjamini-Hochberg FDR over all bins, and a seeded conditional-permutation inference option in the style of sfdep, with a warning when `nsim` < 999.
+- **Class probabilities.** An optional bootstrap (negative binomial for count cubes, space-time moving block for continuous cubes) writes the 17-class probability vector `p_c00`–`p_c16`, the modal class, P(modal), the probability of the reported class (`p_label`) and the normalised entropy.
+- **Stability flag.** `stable` = 1 when the reported class survives every chosen single change of the specification (other rule tables, *k* ± 1, window, FDR, α, a series one step shorter, the other neighbourhood type). By default the flag tests a series one step shorter and the other neighbourhood type; the other rule tables and the α changes are opt-in, because a rule-table change alone relabels a large share of cells and would set the flag to 0 almost everywhere.
+- `core/ehsa_engine.py` (numpy) and a regression suite with parity fixtures: on three fixed cubes (145, 811 and 1,982 units) all four rule tables, the Gi* option variants at α = 0.01, 0.05 and 0.10, the permutation path and both bootstraps reproduce an external reference engine (`ehsa_core.py`) class for class. The reference shares its rule code with this engine, so the parity shows a faithful port, not an independent validation of the method.
+
+### Changed (breaking for the default; 1.4 calls are kept on the old path)
+- **New default rule table.** A call that sets the rule table, or any other 1.5 parameter, classifies with `esri_pro` by default, so its classes differ from 1.4. A call that sets none of the 1.5 parameters (a script, model or history entry written for 1.4) runs `datacube_legacy` and reproduces the 1.4 classes, with a warning that names the new default. A 1.5 call without `RULE_TABLE` warns that the default changed.
+- **Mann-Kendall fields.** The Gi\* z-series that drives the class is described by `mk_gi_s`, `mk_gi_z`, `mk_gi_tau`, `mk_gi_p_value`, `mk_gi_slope` and `mk_gi_trend` (sign from the statistic S). The raw-series test is in `mk_raw_tau`, `mk_raw_p_value`, `mk_raw_slope`. `mk_tau`, `mk_p_value` and `mk_slope` keep their 1.4 meaning (raw series) as deprecated aliases of `mk_raw_*`; they now come at the end of the field list, so code that reads fields by position rather than by name must be updated.
+- **Re-saved 1.4 Modeler steps.** Opening a model step written for 1.4 in 1.5 and saving it again stores the new parameters with their defaults (`RULE_TABLE = 0`), so the step then classifies with `esri_pro` instead of `datacube_legacy`. Set the rule table to `datacube_legacy` in that step to keep the 1.4 classes.
+- The Mann-Kendall trend test runs at the chosen significance level α (it is not fixed at 0.05).
+- Permutation inference builds the time lags 1 … *k* of the Neighborhood Time Step (sfdep's default is *k* = 1), so the `ehsa_spec` tag always records the *k* that ran and the *k* ± 1 stability alternatives are real changes.
+- Bootstrap replicates are drawn one at a time (memory of one cube), the bootstrap can be cancelled, and a warning says when stability options are ignored because class probabilities are off.
+- The legacy classifier's docstring and the manual no longer call it ESRI-compatible; its departures from the ArcGIS definitions are documented.
+
 ## [1.4.2] - 2026-11-13
 
 - Source code and issue tracker links (repository, tracker) now point to the public GitLab repository: https://gitlab.com/geophilo1/planx_datacube

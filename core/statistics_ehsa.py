@@ -2,10 +2,14 @@
 """
 Emerging Hot Spot Analysis (EHSA) Engine.
 
-Implements the full Getis-Ord Gi* + Mann-Kendall trend test pipeline
-to classify each spatial unit into one of 17 spatiotemporal patterns.
+Pure-Python Getis-Ord Gi*, Mann-Kendall and the DataCube Lab 1.0-1.4
+pattern classifier.  Since 1.5.0 the Processing algorithm runs the
+space-time engine in :mod:`ehsa_engine`, which selects a versioned rule
+table (esri_pro, esri_103, sfdep_0.2.5, datacube_legacy); the classifier in
+this module is the ``datacube_legacy`` table and is kept unchanged so that
+earlier results reproduce.
 
-Patterns (ESRI-compatible):
+Pattern codes (names follow the ArcGIS pattern vocabulary):
   0  = Not Significant
   1  = New Hot Spot
   2  = Consecutive Hot Spot
@@ -261,7 +265,15 @@ def classify_ehsa_pattern(
     p_threshold: float = 0.05,
 ) -> List[int]:
     """
-    Classify each spatial unit into one of 17 EHSA patterns.
+    DataCube Lab 1.0-1.4 classifier (rule table ``datacube_legacy``).
+
+    It is not an emulation of ArcGIS or sfdep.  It departs from the ArcGIS
+    definitions in four ways: a unit needs at least 20 % significant steps,
+    *consecutive* means a run of at least half the series, *new* compares the
+    older and the more recent half of the series, and no rule asks for the
+    final step; the trend sign comes from Sen's slope of the z-series.  Use
+    :func:`ehsa_engine.run_ehsa` with ``rule_table='esri_pro'`` for the
+    ArcGIS Pro definitions.
 
     Parameters
     ----------
