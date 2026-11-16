@@ -2,12 +2,12 @@
 """Refresh the esri_pro expectations of ``ehsa_parity_ref.json.gz`` (engine 1.5.1).
 
 Repository-only (``tests/fixtures`` is excluded from the plugin zip).  The cubes,
-neighbour lists, the ``datacube_legacy``, ``esri_103`` and ``sfdep_0.2.5``
-expectations and the permutation case stay as they are; this script checks that
-the reference engine still reproduces them.  It rewrites what the 1.5.1 change
-to ``esri_pro`` affects: the classes of every esri_pro variant (Pro's executed
-rules, alpha 0.10, tie-corrected Mann-Kendall), the Mann-Kendall p-values of
-the default variant, and the bootstrap class counts.
+neighbour lists, the ``datacube_legacy`` and ``sfdep_0.2.5`` expectations and
+the permutation case stay as they are; this script checks that the reference
+engine still reproduces them.  It rewrites what the 1.5.1 change affects: the
+classes of every esri_pro variant and of esri_103 (Pro's executed rules,
+alpha 0.10, tie-corrected Mann-Kendall), the Mann-Kendall p-values of the
+default variant, and the bootstrap class counts.
 
 The reference engine (``ehsa_core.py``) and the bootstrap samplers
 (``17_remedy_v2.py``) are not part of this repository.  Give the directory
@@ -77,8 +77,8 @@ def main(argv=None):
         W = csr(case["neighbours"])
         exp = case["expected"]
         # unchanged tables: the reference must still reproduce them
-        same = {"datacube_legacy": E.run_datacube(X, W)[0],
-                "103_default": E.run_esri_v0(X, W, version="103")[0]}
+        same = {"datacube_legacy": E.run_datacube(X, W)[0]}
+        exp["103_default"] = E.run_esri(X, W, version="103")[0].tolist()
         Z = E.run_esri(X, W, version="pro")[1]
         sig = E.bh_fdr(2 * (1 - norm.cdf(np.abs(Z))), 0.05)
         S0, _, p0 = E.mann_kendall(Z)

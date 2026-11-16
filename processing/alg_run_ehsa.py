@@ -155,10 +155,11 @@ class RunEHSAAlgorithm(DataCubeHelpMixin, QgsProcessingAlgorithm):
             "16 cubes): bins at Pro's 90 % level (alpha 0.10, FDR over all bins), tie-corrected "
             "Mann-Kendall on the Gi* z-series, 'most' = strictly more than 90 % of the steps, "
             "and intensifying, persistent and diminishing need a significant final step. "
-            "esri_103 the ArcMap 10.3 documentation; sfdep_0.2.5 the rules of R sfdep "
+            "esri_103 the same engine with the ArcMap 10.3 sporadic rule (no final-step "
+            "condition); sfdep_0.2.5 the rules of R sfdep "
             "0.2.5; datacube_legacy reproduces DataCube Lab 1.4 (per-slice Gi*, no FDR).\n\n"
             "Significance level: leave it empty to use the rule table's default (0.10 for "
-            "esri_pro, Pro's 90 % confidence level; 0.05 for the other tables). The bins and "
+            "esri_pro and esri_103, Pro's 90 % confidence level; 0.05 for the other tables). The bins and "
             "the Mann-Kendall trend are tested at this level.\n\n"
             "Neighborhood Time Step k: each bin's neighbours are the spatial neighbours at "
             "t, t-1, ..., t-k. Global window: the mean and standard deviation of the entire "
@@ -200,7 +201,7 @@ class RunEHSAAlgorithm(DataCubeHelpMixin, QgsProcessingAlgorithm):
             type=QgsProcessingParameterField.DataType.Numeric))
         self.addParameter(QgsProcessingParameterNumber(
             self.P_THRESHOLD,
-            "Significance level (alpha; empty = rule table default: 0.10 esri_pro, 0.05 others)",
+            "Significance level (alpha; empty = rule table default: 0.10 esri, 0.05 others)",
             type=QgsProcessingParameterNumber.Type.Double,
             defaultValue=None, minValue=0.001, maxValue=0.2, optional=True))
         self.addParameter(QgsProcessingParameterEnum(

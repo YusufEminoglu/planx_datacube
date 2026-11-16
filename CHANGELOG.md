@@ -9,8 +9,9 @@
   - "most" means strictly more than 90 % of the steps (9 of 10 is not enough);
   - intensifying, persistent and diminishing need a significant final step (otherwise historical);
   - consecutive needs a single final run and no bin of the opposite sign (otherwise oscillating); sporadic needs no opposite-sign bin.
-- **Significance level default per rule table.** The Processing parameter is now optional; left empty it uses 0.10 for `esri_pro` and 0.05 for the other tables. An explicit value is used as before. `run_ehsa(alpha=None)` and `default_alpha()` do the same in the engine.
-- `esri_103`, `sfdep_0.2.5` and `datacube_legacy` give the same classes as in 1.5.0.
+- **`esri_103` uses the same engine.** α = 0.10, tie-corrected Mann-Kendall and the executed rules; it differs from `esri_pro` only in the sporadic class, which has no final-step condition.
+- **Significance level default per rule table.** The Processing parameter is now optional; left empty it uses 0.10 for `esri_pro` and `esri_103` and 0.05 for the other tables. An explicit value is used as before. `run_ehsa(alpha=None)` and `default_alpha()` do the same in the engine.
+- `sfdep_0.2.5` and `datacube_legacy` give the same classes as in 1.5.0.
 - Engine tag `engine=1.5.1` in `ehsa_spec`.
 
 ### Tests

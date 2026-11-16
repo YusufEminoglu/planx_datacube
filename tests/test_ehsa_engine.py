@@ -166,7 +166,7 @@ def test_spec_tag_carries_table_and_options():
     X = np.arange(30, dtype=float).reshape(5, 6)
     adj = [[(j, 1.0) for j in (i - 1, i + 1) if 0 <= j < 6] for i in range(6)]
     res = E.run_ehsa(X, adj, rule_table="esri_103", k_time=2, window="slice", fdr=False)
-    assert res.tag.startswith("esri_103;k=2;window=slice;fdr=none;alpha=0.05;inference=normal")
+    assert res.tag.startswith("esri_103;k=2;window=slice;fdr=none;alpha=0.1;inference=normal")
     assert res.tag.endswith(f"engine={E.ENGINE_VERSION}")
     perm = E.run_ehsa(X, adj, rule_table="sfdep_0.2.5", inference="permutation", nsim=19, seed=3)
     assert "nsim=19" in perm.tag and "seed=3" in perm.tag
@@ -210,10 +210,10 @@ def test_esri_trend_classes_follow_mk_sign():
     assert E.classify_esri(b, np.array([5.0]), np.array([0.5]), "pro")[0] == 4
     bc = _bins([-1] * 10)
     assert E.classify_esri(bc, np.array([-30.0]), np.array([0.001]), "pro")[0] == 11
-    # esri_103 keeps the 1.5.0 reading: >= 90 %, persistent without the final step
+    # esri_103 shares the executed rules: 9 of 10 not final is sporadic (no final condition)
     hist = _bins([1] * 9 + [0])
-    assert E.classify_esri(hist, np.array([0.0]), np.array([1.0]), "103")[0] == 4
-    assert E.classify_esri(hist, np.array([30.0]), np.array([0.001]), "103", 0.05)[0] == 8
+    assert E.classify_esri(hist, np.array([0.0]), np.array([1.0]), "103")[0] == 6
+    assert E.classify_esri(_bins([1] * 11 + [0]), np.array([0.0]), np.array([1.0]), "103")[0] == 8
 
 
 # ---------------------------------------------------------------- esri_pro as Pro executes it
@@ -261,12 +261,13 @@ def test_mk_tie_correction():
 
 def test_default_alpha_per_rule_table():
     assert E.default_alpha("esri_pro") == 0.10
-    for rt in ("esri_103", "sfdep_0.2.5", "datacube_legacy"):
+    assert E.default_alpha("esri_103") == 0.10
+    for rt in ("sfdep_0.2.5", "datacube_legacy"):
         assert E.default_alpha(rt) == 0.05
     X = np.arange(30, dtype=float).reshape(5, 6)
     adj = [[(j, 1.0) for j in (i - 1, i + 1) if 0 <= j < 6] for i in range(6)]
     assert ";alpha=0.1;" in E.run_ehsa(X, adj).tag
-    assert ";alpha=0.05;" in E.run_ehsa(X, adj, rule_table="esri_103").tag
+    assert ";alpha=0.05;" in E.run_ehsa(X, adj, rule_table="sfdep_0.2.5").tag
     assert E.run_ehsa(X, adj, rule_table="datacube_legacy").spec["alpha"] == 0.05
     base = dict(rule_table="esri_pro", alpha=None, k_time=1, window="cube", fdr=True,
                 inference="normal", nsim=999, seed=0)
@@ -274,14 +275,17 @@ def test_default_alpha_per_rule_table():
     assert names == ["alpha=0.01"]
 
 
-def test_esri_103_unchanged_from_150(cases):
-    """esri_103 keeps the 1.5.0 reading: untied MK at alpha 0.05, documentation rules."""
-    X, idx, w = _prep(cases["chicago_r8_yr"])
+@pytest.mark.parametrize("case_key", ["chicago_r7_yr", "chicago_r8_yr", "ghsl_EGY_r5_5y"])
+def test_esri_103_parity_with_reference(cases, case_key):
+    """esri_103 equals the reference engine's 10.3 table (ehsa_core.run_esri(version='103')):
+    alpha 0.10, tie-corrected MK, executed rules with the 10.3 sporadic rule."""
+    X, idx, w = _prep(cases[case_key])
     res = E.run_ehsa(X, idx=idx, w=w, rule_table="esri_103")
-    S, _, p, _ = E.mann_kendall_matrix(res.z)
-    assert np.array_equal(res.mk_p, p) and res.spec["alpha"] == 0.05
-    bins = np.where(res.sig, np.sign(res.z), 0).astype(int)
-    assert np.array_equal(res.codes, E.classify_esri_doc(bins, S, p, "103", 0.05))
+    assert res.spec["alpha"] == 0.10
+    S, _, p, _ = E.mann_kendall_matrix(res.z, ties=True)
+    assert np.array_equal(res.mk_p, p)
+    exp = np.array(cases[case_key]["expected"]["103_default"])
+    assert np.array_equal(res.codes, exp), f"{case_key}: {(res.codes != exp).sum()} differ"
 
 
 @pytest.fixture(scope="module")

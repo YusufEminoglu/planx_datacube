@@ -67,13 +67,13 @@ Published EHSA implementations disagree on what *new*, *consecutive* or *sporadi
 | Rule table | Definitions |
 |---|---|
 | `esri_pro` (default) | the rules as ArcGIS Pro 3.5 executes them, checked against Pro on 16 cubes (49,290 locations, 0 mismatches): bins at Pro's 90 % level (α = 0.10, FDR over all bins); tie-corrected Mann-Kendall on the Gi* z-series; *new* = the final step is the only significant step; *consecutive* = a single final run, not more than 90 %, no opposite-sign bin; *intensifying / persistent / diminishing* = more than 90 % significant steps and a significant final step; *sporadic* = final step significant, no opposite-sign bin; *oscillating* = final step significant and an earlier opposite-sign bin; *historical* = more than 90 % but not the final step |
-| `esri_103` | ArcMap 10.3 documentation: at least 90 %, a consecutive run may be one step, sporadic has no final-step condition, α = 0.05 |
+| `esri_103` | ArcMap 10.3: the `esri_pro` engine (α = 0.10, tie-corrected Mann-Kendall, the executed rules), except that sporadic has no final-step condition |
 | `sfdep_0.2.5` | the rule functions of R sfdep 0.2.5 `classify_hotspot()`, in their order |
 | `datacube_legacy` | the DataCube Lab 1.0–1.4 classifier on per-slice Gi* without FDR, kept to reproduce earlier results; a call that sets none of the 1.5 parameters (a 1.4 script or model) runs this table, with a warning |
 
 | Option | Choices (default first) |
 |---|---|
-| Significance level α | empty = rule-table default (0.10 for `esri_pro`, 0.05 for the others); any value 0.001 … 0.2. Bins and the Mann-Kendall trend are tested at α |
+| Significance level α | empty = rule-table default (0.10 for `esri_pro` and `esri_103`, 0.05 for the others); any value 0.001 … 0.2. Bins and the Mann-Kendall trend are tested at α |
 | Neighborhood Time Step *k* | 1 (neighbours at *t* and *t−1*); 0 … 20 |
 | Global window | entire cube; individual time step |
 | FDR | Benjamini-Hochberg over all *T × n* bins; off |

@@ -6,9 +6,8 @@ the cubes and ring-1 neighbour lists of ``ehsa_parity_ref.json.gz`` and asks the
 external reference engine (``ehsa_core.py``) for the classes at the three
 significance levels the stability flag uses.  Before writing, it checks that the
 reference reproduces the expectations already stored in the main fixture at each
-rule table's default alpha (0.10 for esri_pro, 0.05 for the others), so both
-files come from the same reference.  ``esri_103`` keeps the 1.5.0 reading
-(``run_esri_v0``); ``esri_pro`` follows the rules ArcGIS Pro 3.5 executes.
+rule table's default alpha (0.10 for esri_pro and esri_103, 0.05 for the
+others), so both files come from the same reference.
 
 The reference engine is not part of this repository.  Give the directory that
 holds ``ehsa_core.py`` as the first argument or in the ``EHSA_REFERENCE_DIR``
@@ -54,6 +53,7 @@ VARIANTS = [
     ("pro_slice", dict(version="pro", window="slice")),
     ("pro_nofdr", dict(version="pro", fdr=False)),
     ("pro_k2", dict(version="pro", k_time=2)),
+    ("103_default", dict(version="103")),
 ]
 
 
@@ -66,7 +66,6 @@ def csr(neighbours):
 
 def reference(X, W, alpha):
     out = {"datacube_legacy": E.run_datacube(X, W, alpha=alpha)[0].tolist()}
-    out["103_default"] = E.run_esri_v0(X, W, version="103", alpha=alpha)[0].tolist()
     for name, kw in VARIANTS:
         codes, Z = E.run_esri(X, W, alpha=alpha, **kw)
         out[name] = codes.tolist()
@@ -89,7 +88,7 @@ def main(argv=None):
         W = csr(case["neighbours"])
         out[key] = {f"{a:.2f}": reference(X, W, a) for a in ALPHAS}
         for name in out[key]["0.05"]:
-            codes = out[key]["0.10" if name.startswith("pro_") else "0.05"][name]
+            codes = out[key]["0.10" if name.startswith(("pro_", "103_")) else "0.05"][name]
             if codes != case["expected"][name]:
                 raise SystemExit(f"{key}/{name}: reference no longer reproduces the main fixture")
     dest = HERE / "ehsa_parity_alpha.json.gz"

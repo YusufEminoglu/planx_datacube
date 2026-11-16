@@ -29,10 +29,9 @@ version tag that is written to the output:
     earlier bin of the opposite sign.
     *Historical*: more than 90 % but the final step not significant.
 ``esri_103``
-    ArcMap 10.3 definitions, read from the documentation (unchanged since
-    1.5.0; ArcMap 10.3 cannot be run for a check): "at least 90 %", a
-    consecutive run may be a single step, the sporadic class carries no
-    final-step condition, Mann-Kendall without tie correction, alpha 0.05.
+    ArcMap 10.3 definitions: the ``esri_pro`` engine (alpha 0.10, tie-corrected
+    Mann-Kendall, executed rules) with one difference: the sporadic class
+    carries no final-step condition.  ArcMap 10.3 cannot be run for a check.
 ``sfdep_0.2.5``
     The rule functions of R ``sfdep`` 0.2.5 ``classify_hotspot()`` in their
     evaluation order (Parry and Locke).
@@ -50,11 +49,11 @@ window used for the mean and standard deviation (``cube`` = entire cube,
 of ``sfdep`` (``nsim`` draws, seeded).
 
 The Mann-Kendall test that drives the class runs on each unit's Gi* z-series;
-its statistic S sets the trend sign.  ``esri_pro`` uses the tie-corrected
-variance (tied z values are common in low-count cells); the other tables keep
-the untied variance.  When ``alpha`` is not given, :func:`default_alpha` picks
-the rule table's level: 0.10 for ``esri_pro`` (Pro's 90 % confidence level),
-0.05 for the others.  Class probabilities come from a
+its statistic S sets the trend sign.  ``esri_pro`` and ``esri_103`` use the
+tie-corrected variance (tied z values are common in low-count cells); the other
+tables keep the untied variance.  When ``alpha`` is not given,
+:func:`default_alpha` picks the rule table's level: 0.10 for ``esri_pro`` and
+``esri_103`` (Pro's 90 % confidence level), 0.05 for the others.  Class probabilities come from a
 parametric (negative binomial, for counts) or a space-time moving-block
 (for continuous cubes) bootstrap.
 
@@ -83,7 +82,7 @@ ENGINE_VERSION = "1.5.1"
 PRO_ALPHA = 0.10
 DEFAULT_ALPHA: Dict[str, float] = {
     "esri_pro": PRO_ALPHA,
-    "esri_103": 0.05,
+    "esri_103": PRO_ALPHA,
     "sfdep_0.2.5": 0.05,
     "datacube_legacy": 0.05,
 }
@@ -302,14 +301,11 @@ def classify_esri(bins: np.ndarray, mk_stat: np.ndarray, mk_p: np.ndarray,
 
     ``version='pro'``: the rules as ArcGIS Pro 3.5 executes them (see the
     module docstring; 0 mismatches against Pro on the verification cubes).
-    ``version='103'``: the ArcMap 10.3 documentation reading of 1.5.0
-    (:func:`classify_esri_doc`).  ``mk_stat`` is any statistic carrying the
+    ``version='103'`` differs only in the sporadic class, which has no
+    final-step condition.  ``mk_stat`` is any statistic carrying the
     Mann-Kendall sign (S or its z score).  Hot rules are tested first, then
     cold rules; the first rule that fires sets the class.
     """
-    if version != "pro":
-        return classify_esri_doc(bins, mk_stat, mk_p, version=version,
-                                 alpha_mk=alpha_mk)
     bins = np.asarray(bins, int)
     T, n = bins.shape
     out = np.zeros(n, int)
@@ -336,56 +332,11 @@ def classify_esri(bins: np.ndarray, mk_stat: np.ndarray, mk_p: np.ndarray,
                 code = 4                                   # persistent
             elif most and final and down:
                 code = 5                                   # diminishing
-            elif final and not most and not opp.any():
+            elif (final or version == "103") and not most and not opp.any():
                 code = 6                                   # sporadic
             elif final and not most and opp[:-1].any():
                 code = 7                                   # oscillating
             elif most and not final:
-                code = 8                                   # historical
-            if code:
-                out[i] = code + off
-                break
-    return out
-
-
-def classify_esri_doc(bins: np.ndarray, mk_stat: np.ndarray, mk_p: np.ndarray,
-                      version: str = "103", alpha_mk: float = 0.05) -> np.ndarray:
-    """Documentation reading of the Esri rules, as in 1.5.0 (used by ``esri_103``).
-
-    "At least 90 %" significant steps, no final-step condition for
-    persistent, a consecutive run of at least one step (two with
-    ``version='pro'``, the 1.5.0 ``esri_pro`` reading, kept for comparison).
-    """
-    bins = np.asarray(bins, int)
-    T, n = bins.shape
-    out = np.zeros(n, int)
-    min_run = 2 if version == "pro" else 1
-    for i in range(n):
-        b = bins[:, i]
-        for sgn, off in ((1, 0), (-1, 8)):
-            hot = b == sgn
-            opp = b == -sgn
-            frac = hot.mean()
-            final = hot[-1]
-            up = (mk_p[i] < alpha_mk) and (mk_stat[i] * sgn > 0)
-            down = (mk_p[i] < alpha_mk) and (mk_stat[i] * sgn < 0)
-            L = _final_run(b, sgn)
-            code = 0
-            if final and hot[:-1].sum() == 0:
-                code = 1                                   # new
-            elif final and L >= min_run and hot[:-L].sum() == 0 and frac < 0.9 - 1e-9:
-                code = 2                                   # consecutive
-            elif frac >= 0.9 - 1e-9 and final and up:
-                code = 3                                   # intensifying
-            elif frac >= 0.9 - 1e-9 and not up and not down:
-                code = 4                                   # persistent
-            elif frac >= 0.9 - 1e-9 and final and down:
-                code = 5                                   # diminishing
-            elif (final or version == "103") and hot.any() and frac < 0.9 - 1e-9 and not opp.any():
-                code = 6                                   # sporadic
-            elif final and opp[:-1].any() and frac < 0.9 - 1e-9:
-                code = 7                                   # oscillating
-            elif frac >= 0.9 - 1e-9 and not final:
                 code = 8                                   # historical
             if code:
                 out[i] = code + off
@@ -590,7 +541,7 @@ def run_ehsa(X, adjacency=None, *, idx=None, w=None, rule_table: str = DEFAULT_R
     pre-built padded ``idx, w`` that already include the self term.
 
     ``alpha=None`` uses :func:`default_alpha` of the rule table (0.10 for
-    ``esri_pro``, 0.05 otherwise); the bins and the Mann-Kendall trend are
+    ``esri_pro`` and ``esri_103``, 0.05 otherwise); the bins and the Mann-Kendall trend are
     tested at the same alpha.
 
     ``datacube_legacy`` reproduces DataCube Lab 1.4: per-slice Gi*, the legacy
@@ -625,7 +576,7 @@ def run_ehsa(X, adjacency=None, *, idx=None, w=None, rule_table: str = DEFAULT_R
         p = normal_p_two_sided(Z)
         sig = bh_fdr(p, alpha) if fdr else (p < alpha)
 
-    S, mkz, mkp, tau = mann_kendall_matrix(Z, ties=(rule_table == "esri_pro"))
+    S, mkz, mkp, tau = mann_kendall_matrix(Z, ties=rule_table in ("esri_pro", "esri_103"))
     slope = sen_slope_matrix(Z)
     if rule_table in ("esri_pro", "esri_103"):
         bins = np.where(sig, np.sign(Z), 0).astype(int)
