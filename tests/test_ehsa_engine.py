@@ -7,12 +7,17 @@ Egypt, H3 r5, 5-yearly) with ring-1 neighbour lists, and the classes, Gi*
 z-scores, Mann-Kendall statistics, permutation classes and bootstrap counts
 that an external reference engine (``ehsa_core.py`` and its bootstrap
 samplers) produced on them.  ``ehsa_parity_alpha.json.gz``
-adds the classes at alpha 0.01 and 0.10 from the same reference.  The engine
-must reproduce every class exactly.
+adds the classes at alpha 0.01, 0.05 and 0.10 from the same reference.  The
+engine must reproduce every class exactly.
 
 The reference shares its rule code with this engine, so the parity shows that
 the port is faithful; it is not an independent validation of the method.  The
 ``datacube_legacy`` expectations call the plugin's own 1.4 classifier.
+
+The independent check is ``ehsa_arcgis_pro.npz``: the outputs of ArcGIS Pro 3.5
+Emerging Hot Spot Analysis on 16 cubes (Chicago crime counts and GHSL built-up
+surface, 49,290 locations).  The ``esri_pro`` rule table must give Pro's
+pattern in every location and Pro's 90 % significance bins in every bin.
 
 Runs headless (numpy only, no QGIS).
 """
@@ -34,6 +39,7 @@ from planx_datacube.core import statistics_ehsa as legacy  # noqa: E402
 
 FIXTURE = os.path.join(PROJ, "tests", "fixtures", "ehsa_parity_ref.json.gz")
 FIXTURE_ALPHA = os.path.join(PROJ, "tests", "fixtures", "ehsa_parity_alpha.json.gz")
+FIXTURE_PRO = os.path.join(PROJ, "tests", "fixtures", "ehsa_arcgis_pro.npz")
 
 
 @pytest.fixture(scope="module")
@@ -89,7 +95,7 @@ ALPHA_SPECS = {
 }
 
 
-@pytest.mark.parametrize("alpha", ["0.01", "0.10"])
+@pytest.mark.parametrize("alpha", ["0.01", "0.05", "0.10"])
 @pytest.mark.parametrize("case_key", ["chicago_r7_yr", "chicago_r8_yr", "ghsl_EGY_r5_5y"])
 @pytest.mark.parametrize("spec", sorted(ALPHA_SPECS))
 def test_rule_table_parity_other_alpha(cases, alpha_cases, case_key, spec, alpha):
@@ -204,10 +210,126 @@ def test_esri_trend_classes_follow_mk_sign():
     assert E.classify_esri(b, np.array([5.0]), np.array([0.5]), "pro")[0] == 4
     bc = _bins([-1] * 10)
     assert E.classify_esri(bc, np.array([-30.0]), np.array([0.001]), "pro")[0] == 11
+    # esri_103 keeps the 1.5.0 reading: >= 90 %, persistent without the final step
     hist = _bins([1] * 9 + [0])
-    # rule order: with no trend the persistent rule fires first; with a trend it is historical
-    assert E.classify_esri(hist, np.array([0.0]), np.array([1.0]), "pro")[0] == 4
-    assert E.classify_esri(hist, np.array([30.0]), np.array([0.001]), "pro")[0] == 8
+    assert E.classify_esri(hist, np.array([0.0]), np.array([1.0]), "103")[0] == 4
+    assert E.classify_esri(hist, np.array([30.0]), np.array([0.001]), "103", 0.05)[0] == 8
+
+
+# ---------------------------------------------------------------- esri_pro as Pro executes it
+def test_pro_ninety_percent_is_not_most():
+    S0, p1 = np.array([0.0]), np.array([1.0])
+    # 9 of 10 hot steps: not "most"; not final -> no pattern, not historical or persistent
+    assert E.classify_esri(_bins([1] * 9 + [0]), S0, p1, "pro")[0] == 0
+    # 9 of 10 as one final run -> consecutive; split -> sporadic
+    assert E.classify_esri(_bins([0] + [1] * 9), np.array([30.0]), np.array([0.001]), "pro")[0] == 2
+    assert E.classify_esri(_bins([1, 0] + [1] * 8), np.array([30.0]), np.array([0.001]), "pro")[0] == 6
+    # 11 of 12 is more than 90 %
+    assert E.classify_esri(_bins([0] + [1] * 11), np.array([30.0]), np.array([0.001]), "pro")[0] == 3
+    assert E.classify_esri(_bins([1] * 11 + [0]), S0, p1, "pro")[0] == 8
+
+
+def test_pro_persistent_needs_final_step():
+    b = _bins([1] * 19 + [0])          # 95 %, final step not significant
+    assert E.classify_esri(b, np.array([0.0]), np.array([1.0]), "pro")[0] == 8
+    assert E.classify_esri(_bins([1] * 20), np.array([0.0]), np.array([1.0]), "pro")[0] == 4
+
+
+def test_pro_consecutive_and_sporadic_need_no_opposite_bin():
+    S0, p1 = np.array([0.0]), np.array([1.0])
+    assert E.classify_esri(_bins([-1, 0, 0, 0, 0, 0, 0, 0, 1, 1]), S0, p1, "pro")[0] == 7
+    assert E.classify_esri(_bins([0, 0, 0, 0, 0, 0, 0, 0, 1, 1]), S0, p1, "pro")[0] == 2
+    # New ignores earlier bins of the opposite sign
+    assert E.classify_esri(_bins([-1, -1, 0, 0, 0, 0, 0, 0, 0, 1]), S0, p1, "pro")[0] == 1
+    # cold side mirrors the hot side
+    assert E.classify_esri(_bins([1, 0, 0, 0, 0, 0, 0, 0, -1, -1]), S0, p1, "pro")[0] == 15
+
+
+def test_mk_tie_correction():
+    Z = np.array([[1.0], [1.0], [2.0], [2.0], [2.0], [3.0], [0.5], [4.0]])
+    S, z0, p0, _ = E.mann_kendall_matrix(Z)
+    S1, z1, p1, _ = E.mann_kendall_matrix(Z, ties=True)
+    T = 8
+    var = T * (T - 1) * (2 * T + 5) / 18.0 - (2 * 1 * 9 + 3 * 2 * 11) / 18.0
+    assert S1[0] == S[0]
+    assert z1[0] == pytest.approx((S[0] - 1) / np.sqrt(var), abs=1e-12)
+    assert abs(z1[0]) > abs(z0[0]) and p1[0] < p0[0]
+    # no ties: identical to the untied variance
+    Zc = np.array([[0.0], [1.0], [0.5], [2.0], [3.0], [2.5], [4.0]])
+    assert np.allclose(E.mann_kendall_matrix(Zc)[1], E.mann_kendall_matrix(Zc, ties=True)[1])
+
+
+def test_default_alpha_per_rule_table():
+    assert E.default_alpha("esri_pro") == 0.10
+    for rt in ("esri_103", "sfdep_0.2.5", "datacube_legacy"):
+        assert E.default_alpha(rt) == 0.05
+    X = np.arange(30, dtype=float).reshape(5, 6)
+    adj = [[(j, 1.0) for j in (i - 1, i + 1) if 0 <= j < 6] for i in range(6)]
+    assert ";alpha=0.1;" in E.run_ehsa(X, adj).tag
+    assert ";alpha=0.05;" in E.run_ehsa(X, adj, rule_table="esri_103").tag
+    assert E.run_ehsa(X, adj, rule_table="datacube_legacy").spec["alpha"] == 0.05
+    base = dict(rule_table="esri_pro", alpha=None, k_time=1, window="cube", fdr=True,
+                inference="normal", nsim=999, seed=0)
+    names = [s[0] for s in E.single_change_specs(base, ["alpha_0.01", "alpha_0.10"])]
+    assert names == ["alpha=0.01"]
+
+
+def test_esri_103_unchanged_from_150(cases):
+    """esri_103 keeps the 1.5.0 reading: untied MK at alpha 0.05, documentation rules."""
+    X, idx, w = _prep(cases["chicago_r8_yr"])
+    res = E.run_ehsa(X, idx=idx, w=w, rule_table="esri_103")
+    S, _, p, _ = E.mann_kendall_matrix(res.z)
+    assert np.array_equal(res.mk_p, p) and res.spec["alpha"] == 0.05
+    bins = np.where(res.sig, np.sign(res.z), 0).astype(int)
+    assert np.array_equal(res.codes, E.classify_esri_doc(bins, S, p, "103", 0.05))
+
+
+@pytest.fixture(scope="module")
+def pro_runs():
+    A = np.load(FIXTURE_PRO)
+    keys = sorted({k.split("/")[0] for k in A.files})
+    return A, keys
+
+
+def test_arcgis_pro_fixture_covers_all_runs(pro_runs):
+    A, keys = pro_runs
+    assert len(keys) == 16
+    n = sum(A[f"{k}/pattern"].size for k in keys)
+    assert n == 49290
+    classes = set()
+    for k in keys:
+        classes |= set(A[f"{k}/pattern"].tolist())
+    assert len(classes - {0}) == 15            # 16 of the 17 classes, No Pattern included
+
+
+@pytest.mark.parametrize("run", [
+    "chicago_r7_half-s4-24__cube_k1", "chicago_r7_yr-s0-10__cube_k1", "chicago_r7_yr__cube_k1",
+    "chicago_r8_half-s0-10__cube_k1", "chicago_r8_half-s0-20__cube_k1",
+    "chicago_r8_half-s14-24__cube_k1", "chicago_r8_half-s4-24__cube_k1",
+    "chicago_r8_half-s7-17__cube_k1", "chicago_r8_half__cube_k1", "chicago_r8_yr-s2-12__cube_k1",
+    "chicago_r8_yr__cube_k1", "chicago_r8_yr__cube_k2", "chicago_r8_yr__slice_k1",
+    "ghsl_EGY_r6_5y__cube_k1", "ghsl_ESP_r6_5y__cube_k1", "ghsl_TUR_r6_5y__cube_k1"])
+def test_esri_pro_matches_arcgis_pro(pro_runs, run):
+    """esri_pro at its defaults reproduces ArcGIS Pro 3.5 EHSA: 0 pattern mismatches."""
+    A, _ = pro_runs
+
+    def g(f):
+        return A[f"{run}/{f}"]
+    X = g("X")
+    ip, ind = g("indptr"), g("indices")
+    n = X.shape[1]
+    adj = [[(int(j), 1.0) for j in ind[ip[i]:ip[i + 1]]] for i in range(n)]
+    idx, w = E.padded_weights(adj, n)
+    res = E.run_ehsa(X, idx=idx, w=w, rule_table="esri_pro", k_time=int(g("k")),
+                     window=str(g("window")))
+    assert res.spec["alpha"] == 0.10
+    bins_mm = int((res.sig != (np.abs(g("hs_bin")) >= 1)).sum())
+    assert bins_mm == 0, f"{run}: {bins_mm} significance bins differ from Pro"
+    mm = int((res.codes != g("pattern")).sum())
+    assert mm == 0, f"{run}: {mm} of {n} patterns differ from Pro"
+    if run.startswith("chicago"):
+        # tie-corrected MK of the Gi* z-series equals Pro's TREND_ZSCORE
+        assert np.allclose(res.mk_z, g("trend_z"), atol=1e-6)
 
 
 def test_mk_on_z_series_and_sign_from_s():

@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-Emerging Hot Spot Analysis engine, version 1.5 (numpy).
+Emerging Hot Spot Analysis engine, version 1.5.1 (numpy).
 
 This module carries the space-time EHSA pipeline that the Processing
 algorithm runs.  Every part of the pipeline that published implementations
@@ -9,19 +9,30 @@ significance bins into one of the 17 pattern classes is selected by a
 version tag that is written to the output:
 
 ``esri_pro``
-    ArcGIS Pro pattern definitions (default).  *New*: only the final step is
-    significant.  *Consecutive*: an uninterrupted run of at least two
-    significant steps that ends at the final step, with no earlier
-    significant step and fewer than 90 % significant steps.  *Intensifying /
-    Persistent / Diminishing*: at least 90 % significant steps, read with the
-    Mann-Kendall statistic S of the Gi* z-series.  *Sporadic*: the final step
-    is significant, never the opposite sign, fewer than 90 % significant.
-    *Oscillating*: the final step is significant and an earlier step was of
-    the opposite sign.  *Historical*: at least 90 % significant steps but the
-    final step is not significant.
+    The rules as ArcGIS Pro 3.5 executes them (default).  Checked cell by
+    cell against Pro 3.5 Emerging Hot Spot Analysis on 16 cubes (49,290
+    locations, 16 of the 17 classes): 0 mismatches.  A bin counts as hot or
+    cold at Pro's 90 % level (Benjamini-Hochberg over all bins at
+    alpha = 0.10, the default for this table); the Mann-Kendall test runs on
+    the Gi* z-series with the tie-corrected variance and is tested at the
+    same alpha.  "Most" means strictly more than 90 % of the steps (9 of 10
+    is not enough).  Hot rules first, then cold rules:
+    *New*: the final step is the only significant step.
+    *Consecutive*: a single run that ends at the final step, not more than
+    90 %, and no bin of the opposite sign anywhere.
+    *Intensifying / Persistent / Diminishing*: more than 90 % and the final
+    step significant, with a significant upward, no, or a significant
+    downward trend.
+    *Sporadic*: the final step significant, not more than 90 %, never the
+    opposite sign.
+    *Oscillating*: the final step significant, not more than 90 %, an
+    earlier bin of the opposite sign.
+    *Historical*: more than 90 % but the final step not significant.
 ``esri_103``
-    ArcMap 10.3 definitions: a consecutive run may be a single step and the
-    sporadic class carries no final-step condition.
+    ArcMap 10.3 definitions, read from the documentation (unchanged since
+    1.5.0; ArcMap 10.3 cannot be run for a check): "at least 90 %", a
+    consecutive run may be a single step, the sporadic class carries no
+    final-step condition, Mann-Kendall without tie correction, alpha 0.05.
 ``sfdep_0.2.5``
     The rule functions of R ``sfdep`` 0.2.5 ``classify_hotspot()`` in their
     evaluation order (Parry and Locke).
@@ -39,7 +50,11 @@ window used for the mean and standard deviation (``cube`` = entire cube,
 of ``sfdep`` (``nsim`` draws, seeded).
 
 The Mann-Kendall test that drives the class runs on each unit's Gi* z-series;
-its statistic S sets the trend sign.  Class probabilities come from a
+its statistic S sets the trend sign.  ``esri_pro`` uses the tie-corrected
+variance (tied z values are common in low-count cells); the other tables keep
+the untied variance.  When ``alpha`` is not given, :func:`default_alpha` picks
+the rule table's level: 0.10 for ``esri_pro`` (Pro's 90 % confidence level),
+0.05 for the others.  Class probabilities come from a
 parametric (negative binomial, for counts) or a space-time moving-block
 (for continuous cubes) bootstrap.
 
@@ -64,7 +79,19 @@ RULE_TABLE_DESCRIPTIONS: Dict[str, str] = {
     "datacube_legacy": "DataCube Lab 1.0-1.4 classifier (per-slice Gi*, no FDR)",
 }
 N_CLASSES = 17
-ENGINE_VERSION = "1.5.0"
+ENGINE_VERSION = "1.5.1"
+PRO_ALPHA = 0.10
+DEFAULT_ALPHA: Dict[str, float] = {
+    "esri_pro": PRO_ALPHA,
+    "esri_103": 0.05,
+    "sfdep_0.2.5": 0.05,
+    "datacube_legacy": 0.05,
+}
+
+
+def default_alpha(rule_table: str = DEFAULT_RULE_TABLE) -> float:
+    """Significance level a rule table uses when none is given."""
+    return DEFAULT_ALPHA.get(rule_table, 0.05)
 
 _SQRT2 = math.sqrt(2.0)
 _TIE_TOL = 1e-10
@@ -212,22 +239,34 @@ def bh_fdr(p: np.ndarray, alpha: float) -> np.ndarray:
 # Mann-Kendall on the Gi* z-series
 # ---------------------------------------------------------------------------
 
-def mann_kendall_matrix(Z: np.ndarray) -> Tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+def mann_kendall_matrix(Z: np.ndarray, ties: bool = False
+                        ) -> Tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
     """Mann-Kendall per column of Z (T, n).
 
     Returns ``(S, z, p, tau)``: the statistic S, its continuity-corrected
     normal score, the two-sided p-value and Kendall's tau = S / (T(T-1)/2).
-    The variance carries no tie correction, as for a continuous z-series.
+    ``ties=False`` uses the untied variance ``T(T-1)(2T+5)/18``.
+    ``ties=True`` subtracts ``sum c(c-1)(2c+5)/18`` over groups of exactly
+    equal values, as ArcGIS Pro does for the Gi* z-series.
     """
     Z = np.asarray(Z, float)
     T, n = Z.shape
     S = np.zeros(n)
     for i in range(T - 1):
         S += np.sign(Z[i + 1:] - Z[i]).sum(axis=0)
-    var = T * (T - 1) * (2 * T + 5) / 18.0
-    if var <= 0:
+    var0 = T * (T - 1) * (2 * T + 5) / 18.0
+    if var0 <= 0:
         return S, np.zeros(n), np.ones(n), np.zeros(n)
-    zz = np.where(S > 0, (S - 1) / math.sqrt(var), np.where(S < 0, (S + 1) / math.sqrt(var), 0.0))
+    var = np.full(n, var0)
+    if ties:
+        Zs = np.sort(Z, axis=0)
+        new = np.vstack([np.ones((1, n), bool), Zs[1:] != Zs[:-1]])
+        for i in np.nonzero(~new[1:].all(axis=0))[0]:
+            c = np.diff(np.r_[np.nonzero(new[:, i])[0], T])
+            var[i] -= (c * (c - 1) * (2 * c + 5)).sum() / 18.0
+    sd = np.sqrt(np.where(var > 0, var, 1.0))
+    zz = np.where(var > 0,
+                  np.where(S > 0, (S - 1) / sd, np.where(S < 0, (S + 1) / sd, 0.0)), 0.0)
     p = normal_p_two_sided(zz)
     tau = S / (T * (T - 1) / 2.0) if T > 1 else np.zeros(n)
     return S, zz, p, tau
@@ -258,12 +297,64 @@ def _final_run(b: np.ndarray, v: int) -> int:
 
 
 def classify_esri(bins: np.ndarray, mk_stat: np.ndarray, mk_p: np.ndarray,
-                  version: str = "pro", alpha_mk: float = 0.05) -> np.ndarray:
+                  version: str = "pro", alpha_mk: float = PRO_ALPHA) -> np.ndarray:
     """ArcGIS rule table on significance bins (T, n) in {-1, 0, 1}.
 
-    ``mk_stat`` is any statistic carrying the Mann-Kendall sign (S or its z
-    score).  Hot rules are tested first, then cold rules, each in the
-    documented order; the first rule that fires sets the class.
+    ``version='pro'``: the rules as ArcGIS Pro 3.5 executes them (see the
+    module docstring; 0 mismatches against Pro on the verification cubes).
+    ``version='103'``: the ArcMap 10.3 documentation reading of 1.5.0
+    (:func:`classify_esri_doc`).  ``mk_stat`` is any statistic carrying the
+    Mann-Kendall sign (S or its z score).  Hot rules are tested first, then
+    cold rules; the first rule that fires sets the class.
+    """
+    if version != "pro":
+        return classify_esri_doc(bins, mk_stat, mk_p, version=version,
+                                 alpha_mk=alpha_mk)
+    bins = np.asarray(bins, int)
+    T, n = bins.shape
+    out = np.zeros(n, int)
+    for i in range(n):
+        b = bins[:, i]
+        for sgn, off in ((1, 0), (-1, 8)):
+            hot = b == sgn
+            nh = int(hot.sum())
+            if nh == 0:
+                continue
+            opp = b == -sgn
+            most = nh > 0.9 * T + 1e-9                     # strictly more than 90 %
+            final = bool(hot[-1])
+            up = (mk_p[i] < alpha_mk) and (mk_stat[i] * sgn > 0)
+            down = (mk_p[i] < alpha_mk) and (mk_stat[i] * sgn < 0)
+            code = 0
+            if final and nh == 1:
+                code = 1                                   # new
+            elif final and not most and _final_run(b, sgn) == nh and not opp.any():
+                code = 2                                   # consecutive
+            elif most and final and up:
+                code = 3                                   # intensifying
+            elif most and final and not up and not down:
+                code = 4                                   # persistent
+            elif most and final and down:
+                code = 5                                   # diminishing
+            elif final and not most and not opp.any():
+                code = 6                                   # sporadic
+            elif final and not most and opp[:-1].any():
+                code = 7                                   # oscillating
+            elif most and not final:
+                code = 8                                   # historical
+            if code:
+                out[i] = code + off
+                break
+    return out
+
+
+def classify_esri_doc(bins: np.ndarray, mk_stat: np.ndarray, mk_p: np.ndarray,
+                      version: str = "103", alpha_mk: float = 0.05) -> np.ndarray:
+    """Documentation reading of the Esri rules, as in 1.5.0 (used by ``esri_103``).
+
+    "At least 90 %" significant steps, no final-step condition for
+    persistent, a consecutive run of at least one step (two with
+    ``version='pro'``, the 1.5.0 ``esri_pro`` reading, kept for comparison).
     """
     bins = np.asarray(bins, int)
     T, n = bins.shape
@@ -490,7 +581,7 @@ def spec_tag(spec: Dict[str, object]) -> str:
 
 
 def run_ehsa(X, adjacency=None, *, idx=None, w=None, rule_table: str = DEFAULT_RULE_TABLE,
-             alpha: float = 0.05, k_time: int = 1, window: str = "cube", fdr: bool = True,
+             alpha: Optional[float] = None, k_time: int = 1, window: str = "cube", fdr: bool = True,
              inference: str = "normal", nsim: int = 999, seed: Optional[int] = 0,
              rng: Optional[np.random.Generator] = None) -> EHSAResult:
     """Run one EHSA specification on a cube X of shape (T, n).
@@ -498,12 +589,18 @@ def run_ehsa(X, adjacency=None, *, idx=None, w=None, rule_table: str = DEFAULT_R
     Give either ``adjacency`` (list of ``(j, w)`` rows, self term optional) or
     pre-built padded ``idx, w`` that already include the self term.
 
+    ``alpha=None`` uses :func:`default_alpha` of the rule table (0.10 for
+    ``esri_pro``, 0.05 otherwise); the bins and the Mann-Kendall trend are
+    tested at the same alpha.
+
     ``datacube_legacy`` reproduces DataCube Lab 1.4: per-slice Gi*, the legacy
     classifier with its own significance cut, no FDR; ``k_time``, ``window``,
     ``fdr`` and ``inference`` do not apply to it.
     """
     if rule_table not in RULE_TABLES:
         raise ValueError(f"Unknown rule table {rule_table!r}; choose one of {RULE_TABLES}")
+    if alpha is None:
+        alpha = default_alpha(rule_table)
     X = np.asarray(X, float)
     T, n = X.shape
     if idx is None or w is None:
@@ -528,7 +625,7 @@ def run_ehsa(X, adjacency=None, *, idx=None, w=None, rule_table: str = DEFAULT_R
         p = normal_p_two_sided(Z)
         sig = bh_fdr(p, alpha) if fdr else (p < alpha)
 
-    S, mkz, mkp, tau = mann_kendall_matrix(Z)
+    S, mkz, mkp, tau = mann_kendall_matrix(Z, ties=(rule_table == "esri_pro"))
     slope = sen_slope_matrix(Z)
     if rule_table in ("esri_pro", "esri_103"):
         bins = np.where(sig, np.sign(Z), 0).astype(int)
@@ -701,6 +798,9 @@ def single_change_specs(base: Dict[str, object], chosen: Iterable[str]) -> List[
     """
     keys = ("rule_table", "alpha", "k_time", "window", "fdr", "inference", "nsim", "seed")
     b = {k: base[k] for k in keys if k in base}
+    base_alpha = b.get("alpha")
+    if base_alpha is None:
+        base_alpha = default_alpha(str(b.get("rule_table", DEFAULT_RULE_TABLE)))
     out: List[Tuple[str, Dict[str, object], bool, bool]] = []
 
     def add(name, drop=False, nb=False, **upd):
@@ -722,9 +822,9 @@ def single_change_specs(base: Dict[str, object], chosen: Iterable[str]) -> List[
             add("window_switch", window="slice" if b.get("window") == "cube" else "cube")
         elif c == "fdr_switch":
             add("fdr_switch", fdr=not b.get("fdr", True))
-        elif c == "alpha_0.01" and float(b.get("alpha", 0.05)) != 0.01:
+        elif c == "alpha_0.01" and float(base_alpha) != 0.01:
             add("alpha=0.01", alpha=0.01)
-        elif c == "alpha_0.10" and float(b.get("alpha", 0.05)) != 0.10:
+        elif c == "alpha_0.10" and float(base_alpha) != 0.10:
             add("alpha=0.10", alpha=0.10)
         elif c == "drop_first_step":
             add("drop_first_step", drop=True)

@@ -148,6 +148,29 @@ def main() -> int:
         if mf["rule_table"] != "esri_pro":
             print(f"FAIL 1.5 default rule table is {mf['rule_table']!r}, expected 'esri_pro'")
             return 1
+        # Empty significance level = rule-table default: 0.10 for esri_pro, 0.05 otherwise.
+        if ehsa_alg.parameterDefinition("P_THRESHOLD").defaultValue() is not None:
+            print("FAIL P_THRESHOLD has a fixed default; expected the rule-table default")
+            return 1
+        if ";alpha=0.1;" not in mf["ehsa_spec"] or ";alpha=0.05" not in first["ehsa_spec"]:
+            print(f"FAIL default alpha: esri_pro {mf['ehsa_spec']!r}, legacy {first['ehsa_spec']!r}")
+            return 1
+        explicit = processing.run(
+            "planx_datacube:emerging_hot_spot_analysis",
+            {
+                "INPUT": layer,
+                "ID_FIELD": "cell_id",
+                "TIME_FIELD": "time_step",
+                "VALUE_FIELD": "value",
+                "P_THRESHOLD": 0.05,
+                "RULE_TABLE": 0,
+                "OUTPUT": "TEMPORARY_OUTPUT",
+            },
+        ).get("OUTPUT")
+        ef = next(explicit.getFeatures())
+        if ";alpha=0.05;" not in ef["ehsa_spec"]:
+            print(f"FAIL explicit alpha not used: {ef['ehsa_spec']!r}")
+            return 1
 
         prob = processing.run(
             "planx_datacube:emerging_hot_spot_analysis",
@@ -180,7 +203,8 @@ def main() -> int:
         if abs(total - 1.0) > 1e-6 or pf["rule_table"] != "sfdep_0.2.5":
             print(f"FAIL probability row sums to {total}, table {pf['rule_table']!r}")
             return 1
-        if ";k=2;" not in pf["ehsa_spec"] or "inference=permutation" not in pf["ehsa_spec"]:
+        if (";k=2;" not in pf["ehsa_spec"] or "inference=permutation" not in pf["ehsa_spec"]
+                or ";alpha=0.05;" not in pf["ehsa_spec"]):
             print(f"FAIL permutation spec tag {pf['ehsa_spec']!r} does not record k=2")
             return 1
 

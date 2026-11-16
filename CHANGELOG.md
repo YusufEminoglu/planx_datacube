@@ -1,5 +1,21 @@
 # Changelog — PlanX DataCube Lab
 
+## [1.5.1] - 2026-11-16
+
+### Changed
+- **`esri_pro` reproduces ArcGIS Pro.** Checked cell by cell against ArcGIS Pro 3.5 Emerging Hot Spot Analysis on 16 cubes (Chicago crime counts, GHSL built-up surface; 49,290 locations, 16 of the 17 classes): 0 pattern mismatches and 0 significance-bin mismatches. 1.5.0 agreed on 76–98 % of locations. The rule table now follows what Pro executes:
+  - bins count at Pro's 90 % level: Benjamini-Hochberg over all bins at α = 0.10;
+  - Mann-Kendall on the Gi\* z-series with the tie-corrected variance, tested at the same α;
+  - "most" means strictly more than 90 % of the steps (9 of 10 is not enough);
+  - intensifying, persistent and diminishing need a significant final step (otherwise historical);
+  - consecutive needs a single final run and no bin of the opposite sign (otherwise oscillating); sporadic needs no opposite-sign bin.
+- **Significance level default per rule table.** The Processing parameter is now optional; left empty it uses 0.10 for `esri_pro` and 0.05 for the other tables. An explicit value is used as before. `run_ehsa(alpha=None)` and `default_alpha()` do the same in the engine.
+- `esri_103`, `sfdep_0.2.5` and `datacube_legacy` give the same classes as in 1.5.0.
+- Engine tag `engine=1.5.1` in `ehsa_spec`.
+
+### Tests
+- New fixture `tests/fixtures/ehsa_arcgis_pro.npz` with the ArcGIS Pro 3.5 outputs of the 16 runs; the suite asserts 0 pattern and 0 bin mismatches for `esri_pro`. Parity fixtures regenerated for the new `esri_pro` rules (generators in `tests/fixtures/`).
+
 ## [1.5.0] - 2026-11-15
 
 ### Added

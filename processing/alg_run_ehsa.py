@@ -150,9 +150,16 @@ class RunEHSAAlgorithm(DataCubeHelpMixin, QgsProcessingAlgorithm):
             "location's Gi* z-series.\n\n"
             "Rule table: implementations disagree on the pattern definitions, so the table is "
             "a named, versioned choice and its tag is written to every output row (rule_table, "
-            "ehsa_spec) and to the layer metadata. esri_pro follows the ArcGIS Pro definitions "
-            "(default); esri_103 the ArcMap 10.3 definitions; sfdep_0.2.5 the rules of R sfdep "
+            "ehsa_spec) and to the layer metadata. esri_pro (default) applies the rules as "
+            "ArcGIS Pro 3.5 executes them, checked cell by cell against Pro (0 mismatches on "
+            "16 cubes): bins at Pro's 90 % level (alpha 0.10, FDR over all bins), tie-corrected "
+            "Mann-Kendall on the Gi* z-series, 'most' = strictly more than 90 % of the steps, "
+            "and intensifying, persistent and diminishing need a significant final step. "
+            "esri_103 the ArcMap 10.3 documentation; sfdep_0.2.5 the rules of R sfdep "
             "0.2.5; datacube_legacy reproduces DataCube Lab 1.4 (per-slice Gi*, no FDR).\n\n"
+            "Significance level: leave it empty to use the rule table's default (0.10 for "
+            "esri_pro, Pro's 90 % confidence level; 0.05 for the other tables). The bins and "
+            "the Mann-Kendall trend are tested at this level.\n\n"
             "Neighborhood Time Step k: each bin's neighbours are the spatial neighbours at "
             "t, t-1, ..., t-k. Global window: the mean and standard deviation of the entire "
             "cube or of each time step. FDR: Benjamini-Hochberg control over all bins. "
@@ -192,9 +199,10 @@ class RunEHSAAlgorithm(DataCubeHelpMixin, QgsProcessingAlgorithm):
             self.VALUE_FIELD, "Value field", parentLayerParameterName=self.INPUT,
             type=QgsProcessingParameterField.DataType.Numeric))
         self.addParameter(QgsProcessingParameterNumber(
-            self.P_THRESHOLD, "Significance level (alpha)",
+            self.P_THRESHOLD,
+            "Significance level (alpha; empty = rule table default: 0.10 esri_pro, 0.05 others)",
             type=QgsProcessingParameterNumber.Type.Double,
-            defaultValue=0.05, minValue=0.001, maxValue=0.2))
+            defaultValue=None, minValue=0.001, maxValue=0.2, optional=True))
         self.addParameter(QgsProcessingParameterEnum(
             self.SPATIAL_REL, "Spatial relationship (Gi* neighbourhood)",
             options=[m[0] for m in self.SPATIAL_MODES], defaultValue=1))
@@ -266,7 +274,9 @@ class RunEHSAAlgorithm(DataCubeHelpMixin, QgsProcessingAlgorithm):
         id_field = self.parameterAsString(parameters, self.ID_FIELD, context)
         time_field = self.parameterAsString(parameters, self.TIME_FIELD, context)
         value_field = self.parameterAsString(parameters, self.VALUE_FIELD, context)
-        alpha = self.parameterAsDouble(parameters, self.P_THRESHOLD, context)
+        alpha_raw = parameters.get(self.P_THRESHOLD)
+        alpha = (None if alpha_raw is None or alpha_raw == ""
+                 else self.parameterAsDouble(parameters, self.P_THRESHOLD, context))
         spatial_mode = self.SPATIAL_MODES[
             self.parameterAsEnum(parameters, self.SPATIAL_REL, context)][1]
         distance = self.parameterAsDouble(parameters, self.DISTANCE, context)
@@ -356,6 +366,7 @@ class RunEHSAAlgorithm(DataCubeHelpMixin, QgsProcessingAlgorithm):
         run_kw = dict(rule_table=rule_table, alpha=alpha, k_time=k_time, window=window, fdr=fdr,
                       inference=inference, nsim=nsim, seed=seed)
         res = eng.run_ehsa(X, idx=idx, w=w, **run_kw)
+        alpha = float(res.spec["alpha"])
         if spatial_mode == "knn":
             res.spec["nbh"] = f"knn{n_neighbors}"
         elif spatial_mode == "distance_band":
