@@ -7,6 +7,13 @@ authors:
 title: "DataCube Lab"
 version: "1.5.1"
 doi: "10.5281/zenodo.20753135"
+identifiers:
+  - type: doi
+    value: "10.5281/zenodo.20753135"
+    description: "Concept DOI (all versions)"
+  - type: doi
+    value: "10.5281/zenodo.24284860"
+    description: "Version 1.5.1"
 date-released: "2026-11-16"
 url: "https://gitlab.com/geophilo1/planx_datacube"
 license: "GPL-3.0-or-later"
