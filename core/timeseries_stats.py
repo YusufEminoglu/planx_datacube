@@ -118,11 +118,16 @@ def detect_anomalies(
     }
 
 
-def classify_trend(p_value: float, sen_slope: float, p_threshold: float = 0.05) -> int:
-    """Map a Mann-Kendall result to a trend code."""
-    if p_value < p_threshold and sen_slope > 0:
+def classify_trend(p_value: float, tau: float, p_threshold: float = 0.05) -> int:
+    """Map a Mann-Kendall result to a trend code.
+
+    The direction is the sign of Kendall's tau, which the p-value tests.  Sen's
+    slope is 0 when at least half of the pairs are tied, also in a series with a
+    significant trend.
+    """
+    if p_value < p_threshold and tau > 0:
         return TREND_INCREASING
-    if p_value < p_threshold and sen_slope < 0:
+    if p_value < p_threshold and tau < 0:
         return TREND_DECREASING
     return TREND_NONE
 

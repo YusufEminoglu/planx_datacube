@@ -155,7 +155,10 @@ def mann_kendall_test(series: List[float]) -> Tuple[float, float, float]:
     (tau, p_value, sen_slope) : (float, float, float)
         tau       — Kendall's τ correlation (-1 to 1)
         p_value   — two-tailed p-value
-        sen_slope — Theil-Sen slope estimator (robust trend)
+        sen_slope — Theil-Sen slope: the median of the slopes of all pairs,
+                    tied pairs (slope 0) included.  It can be 0 while the
+                    Mann-Kendall test is significant; the direction of the
+                    trend is the sign of tau.
     """
     n = len(series)
     if n < 3:
@@ -191,17 +194,13 @@ def mann_kendall_test(series: List[float]) -> Tuple[float, float, float]:
     # p-value from normal approximation
     p_value = 2.0 * (1.0 - _normal_cdf(abs(z)))
 
-    # Theil-Sen slope
-    slopes = []
-    for i in range(n - 1):
-        for j in range(i + 1, n):
-            if series[j] != series[i]:
-                slopes.append((series[j] - series[i]) / (j - i))
-    slopes.sort()
-    if slopes:
-        sen_slope = slopes[len(slopes) // 2]
-    else:
-        sen_slope = 0.0
+    # Theil-Sen slope: median over all n(n-1)/2 pairs (Sen 1968, Journal of the
+    # American Statistical Association 63, 1379-1389, doi:10.1080/01621459.1968.10480934).
+    # Pairs with equal values have slope 0 and count like any other pair.
+    slopes = sorted((series[j] - series[i]) / (j - i)
+                    for i in range(n - 1) for j in range(i + 1, n))
+    mid = len(slopes) // 2
+    sen_slope = slopes[mid] if len(slopes) % 2 else (slopes[mid - 1] + slopes[mid]) / 2.0
 
     tau = s / (n * (n - 1) / 2.0) if n > 1 else 0.0
     return tau, p_value, sen_slope
@@ -271,7 +270,7 @@ def classify_ehsa_pattern(
     definitions in four ways: a unit needs at least 20 % significant steps,
     *consecutive* means a run of at least half the series, *new* compares the
     older and the more recent half of the series, and no rule asks for the
-    final step; the trend sign comes from Sen's slope of the z-series.  Use
+    final step; the trend sign is that of Kendall's tau of the z-series.  Use
     :func:`ehsa_engine.run_ehsa` with ``rule_table='esri_pro'`` for the
     ArcGIS Pro definitions.
 
@@ -302,9 +301,9 @@ def classify_ehsa_pattern(
                       for z in z_series]
 
         # Mann-Kendall test
-        tau, p_mk, sen_slope = mann_kendall_test(z_series)
-        trend_up = (sen_slope > 0 and p_mk < p_threshold)
-        trend_down = (sen_slope < 0 and p_mk < p_threshold)
+        tau, p_mk, _slope = mann_kendall_test(z_series)
+        trend_up = (tau > 0 and p_mk < p_threshold)
+        trend_down = (tau < 0 and p_mk < p_threshold)
 
         hot_count = sum(1 for b in bin_series if b == 1)
         cold_count = sum(1 for b in bin_series if b == -1)

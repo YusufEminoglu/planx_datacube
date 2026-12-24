@@ -109,7 +109,7 @@ class TemporalTrendAlgorithm(DataCubeHelpMixin, QgsProcessingAlgorithm):
                 break
             series = panel.raw_series(loc)
             tau, p_mk, slope = mann_kendall_test(series)
-            code = classify_trend(p_mk, slope, p_threshold)
+            code = classify_trend(p_mk, tau, p_threshold)
             counts[code] = counts.get(code, 0) + 1
             intercept = sen_intercept(series, slope)
 

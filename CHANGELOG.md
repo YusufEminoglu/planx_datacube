@@ -1,5 +1,11 @@
 # Changelog — PlanX DataCube Lab
 
+## [Unreleased]
+
+### Fixed
+- **Sen's slope is the median of all pairwise slopes.** `mann_kendall_test` left out tied pairs and took the upper of the two middle values when their number was even. For counts with repeated values the slope was too steep: 0.5 instead of 0 for 0, 0, 0, 0, 1. This changes `sen_slope` and `sen_intercept` in Temporal Trend and the raw-series slope fields in Emerging Hot Spot Analysis.
+- The direction of a trend (Temporal Trend and `datacube_legacy`) comes from the sign of Kendall's tau, because Sen's slope can be 0 in a series with a significant trend. Trend classes and EHSA patterns do not change.
+
 ## [1.5.1] - 2026-11-16
 
 ### Changed

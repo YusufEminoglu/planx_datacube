@@ -111,6 +111,22 @@ class TestMannKendall:
         tau, p, sen = ehsa.mann_kendall_test([1, 2, 3, 4, 5, 6, 7, 8, 9, 10])
         assert tau > 0, f"tau={tau:.3f}"
 
+    def test_sen_slope_counts_tied_pairs(self):
+        # [0, 0, 0, 0, 1]: ten pairs, six with slope 0, then 1/4, 1/3, 1/2 and 1. The median is 0.
+        assert ehsa.mann_kendall_test([0, 0, 0, 0, 1])[2] == 0.0
+
+    def test_sen_slope_is_the_median_of_an_even_number_of_pairs(self):
+        # [1, 2, 4, 8]: slopes 1, 1.5, 2, 7/3, 3, 4. The median is (2 + 7/3) / 2 = 13/6.
+        assert abs(ehsa.mann_kendall_test([1, 2, 4, 8])[2] - 13 / 6) < 1e-12
+
+    def test_sen_slope_matches_the_engine(self):
+        import numpy as np
+        from planx_datacube.core.ehsa_engine import sen_slope_matrix
+        rng = np.random.default_rng(5)
+        X = rng.integers(0, 4, size=(9, 40)).astype(float)
+        slopes = [ehsa.mann_kendall_test(list(X[:, i]))[2] for i in range(40)]
+        assert np.allclose(slopes, sen_slope_matrix(X))
+
     def test_rising_sen_slope_positive(self):
         tau, p, sen = ehsa.mann_kendall_test([1, 2, 3, 4, 5, 6, 7, 8, 9, 10])
         assert sen > 0, f"sen={sen:.3f}"
@@ -641,8 +657,20 @@ class TestTimeSeriesStats:
     def test_classify_trend_insignificant(self):
         assert ts.classify_trend(0.5, 5.0, 0.05) == ts.TREND_NONE
 
-    def test_classify_trend_flat_slope(self):
+    def test_classify_trend_flat(self):
         assert ts.classify_trend(0.01, 0.0, 0.05) == ts.TREND_NONE
+
+    def test_significant_trend_with_zero_sen_slope(self):
+        # 14 zeros, then 6 ones: S = 84 of 190 pairs, so 106 pairs are tied and the median slope is 0,
+        # while the Mann-Kendall test is significant. The direction is that of tau.
+        tau, p, sen = ehsa.mann_kendall_test([0] * 14 + [1] * 6)
+        assert tau == 84 / 190
+        assert p < 0.01
+        assert sen == 0.0
+        assert ts.classify_trend(p, tau, 0.05) == ts.TREND_INCREASING
+        tau, p, sen = ehsa.mann_kendall_test([1] * 14 + [0] * 6)
+        assert sen == 0.0
+        assert ts.classify_trend(p, tau, 0.05) == ts.TREND_DECREASING
 
     def test_sen_intercept(self):
         result = ts.sen_intercept([10, 15, 20, 25], 5.0)
