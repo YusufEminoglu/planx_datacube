@@ -1,6 +1,6 @@
 # Changelog — PlanX DataCube Lab
 
-## [Unreleased]
+## [1.6.0] - 2026-12-24
 
 ### Fixed
 - **Sen's slope is the median of all pairwise slopes.** `mann_kendall_test` left out tied pairs and took the upper of the two middle values when their number was even. For counts with repeated values the slope was too steep: 0.5 instead of 0 for 0, 0, 0, 0, 1. This changes `sen_slope` and `sen_intercept` in Temporal Trend and the raw-series slope fields in Emerging Hot Spot Analysis.

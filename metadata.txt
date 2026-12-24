@@ -1,6 +1,6 @@
 [general]
 name=DataCube Lab
-version=1.5.1
+version=1.6.0
 hasProcessingProvider=yes
 
 category=Processing
